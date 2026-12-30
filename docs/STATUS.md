@@ -10,6 +10,7 @@
       locally. Not applied: needs working AWS credentials and approval to spend.
 - [x] M7: semantic cache, with measured hit and wrong-hit rates
 - [x] M8: load test, README, demo GIF
+- [x] Answer styles and saved chats
 - [x] Chat page, with Groq, Gemini and OpenAI configured in that order (not tried: needs keys)
 
 ## Next

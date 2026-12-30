@@ -45,7 +45,8 @@ reply = client.chat.completions.create(
   corrected afterwards, so parallel requests can't overspend together.
 - **Request log** with tokens, cost, latency and every provider tried. Prompts are not logged.
 - **Semantic cache.** Optionally reuses an answer when a new question means the same thing.
-- **Chat.** Talk to a model through the relay, and see which provider wrote each answer.
+- **Chat.** Talk to a model through the relay, and see which provider wrote each answer. Pick an answer
+  style (short, detailed, step by step, or visual with diagrams). Chats are saved in your browser.
 - **Mission control.** A live view of every request, with switches to take providers down.
 
 ## How it works

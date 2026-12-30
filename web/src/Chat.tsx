@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Provider, RelayEvent, RelayRequest } from "./api";
+import { ChatList } from "./ChatList";
+import { Diagram } from "./Diagram";
 import { Levers } from "./Levers";
+import { type Style, STYLES } from "./styles";
 import { Track } from "./Track";
 import type { Message, useChat } from "./useChat";
 
@@ -30,6 +33,11 @@ export function Chat({ chat, providers, rows, listen }: Props) {
     if (pinned.current) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [messages]);
 
+  useEffect(() => {
+    pinned.current = true;
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [chat.id]);
+
   const send = (text: string) => {
     pinned.current = true;
     chat.send(text);
@@ -37,6 +45,7 @@ export function Chat({ chat, providers, rows, listen }: Props) {
 
   return (
     <main className="chat">
+      <ChatList chat={chat} />
       <section className="conversation" aria-label="Conversation">
         <div
           className="messages"
@@ -71,7 +80,12 @@ export function Chat({ chat, providers, rows, listen }: Props) {
             </div>
           )}
         </div>
-        <Composer busy={busy} onSend={send} onStop={chat.stop} />
+        <StylePicker
+          value={chat.style}
+          onChange={chat.setStyle}
+          disabled={providers.length > 0 && providers.every((p) => p.fake)}
+        />
+        <Composer key={chat.id} busy={busy} onSend={send} onStop={chat.stop} />
       </section>
 
       <aside aria-label="Route">
@@ -87,9 +101,6 @@ export function Chat({ chat, providers, rows, listen }: Props) {
           />
           Reuse answers to similar questions
         </label>
-        <button className="quiet" disabled={!messages.length} onClick={chat.clear}>
-          Start a new chat
-        </button>
       </aside>
     </main>
   );
@@ -120,6 +131,14 @@ function Stop({ message: m, request, onRetry }: StopProps) {
                   {children}
                 </a>
               ),
+              pre: ({ children }) => {
+                const code = (children as ReactElement<{ className?: string; children?: string }>)
+                  .props;
+                // Wait for the whole answer: half a diagram can't be drawn.
+                if (code.className?.includes("language-mermaid") && m.state !== "streaming")
+                  return <Diagram source={String(code.children)} />;
+                return <pre>{children}</pre>;
+              },
             }}
           >
             {m.content}
@@ -164,6 +183,28 @@ function describe(m: Message, request?: RelayRequest): string {
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+type StylePickerProps = { value: Style; onChange: (style: Style) => void; disabled: boolean };
+
+function StylePicker({ value, onChange, disabled }: StylePickerProps) {
+  return (
+    <fieldset className="styles" disabled={disabled}>
+      <legend>Answer style</legend>
+      {(Object.keys(STYLES) as Style[]).map((s) => (
+        <label key={s}>
+          <input
+            type="radio"
+            name="style"
+            checked={!disabled && value === s}
+            onChange={() => onChange(s)}
+          />
+          {STYLES[s].label}
+        </label>
+      ))}
+      {disabled && <p>Practice providers only have prepared answers.</p>}
+    </fieldset>
+  );
 }
 
 type ComposerProps = { busy: boolean; onSend: (text: string) => void; onStop: () => void };

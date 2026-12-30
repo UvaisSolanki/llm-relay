@@ -22,6 +22,9 @@
 | Embedding model on our own CPU | An embeddings API | Free, and questions stay on our server. Costs about 200 MB of memory. |
 | Groq, then Gemini, then OpenAI | Cheapest first | Groq and Gemini have free tiers. OpenAI is always paid, so it is the last resort. |
 | Chat page inside this project | A separate chatbot app | One thing to run, and the route is visible beside the conversation. |
+| Chats saved in the browser | Accounts and a chats table | No sign-up, and conversations never reach our database. They don't follow you to another device. |
+| Answer styles are instructions to the model | A different model per style | Works the same on every provider, so a style survives failover. |
+| Send the last 20 messages as context | Send the whole chat | Every message is paid for again on each request, so long chats would keep getting dearer. |
 | The admin token doubles as the chat page's API key | Paste a second key | One secret to enter. It still has its own rate limit and budget. |
 | Pretend outages for real providers | Remove the key to test | Shows failover on demand without breaking anything. |
 | Always send `max_completion_tokens` | Pass on whatever the app sent | Groq has deprecated `max_tokens`, and newer OpenAI models reject it. |

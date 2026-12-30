@@ -73,7 +73,7 @@ export const setMode = (provider: string, mode: Mode) =>
     body: JSON.stringify({ mode }),
   });
 
-export type ChatTurn = { role: "user" | "assistant"; content: string };
+export type ChatTurn = { role: "system" | "user" | "assistant"; content: string };
 type Ask = {
   demo: boolean;
   model: string;

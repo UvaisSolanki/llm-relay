@@ -5,6 +5,7 @@
 - Database migrations (Alembic) at the first change to a live table.
 - Return reservations left behind if the process crashes mid-request.
 - Compare numbers and names before accepting a cache hit, and measure whether wrong hits drop.
+- Remember facts about a person across chats, with a way to see and delete them.
 - Route by price or speed instead of a fixed order.
 
 ## Known limitations
