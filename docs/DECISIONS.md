@@ -20,7 +20,7 @@
 | SHA-256 for API keys | bcrypt | Keys are long and random, so they can't be guessed. bcrypt would slow every request. |
 | Server-sent events for the dashboard | WebSockets | Data only flows one way, and it is plain HTTP. |
 | Embedding model on our own CPU | An embeddings API | Free, and questions stay on our server. Costs about 200 MB of memory. |
-| Groq, then Gemini, then OpenAI | Cheapest first | Groq and Gemini have free tiers. OpenAI is always paid, so it is the last resort. |
+| Groq, then OpenAI, then Anthropic | Anthropic second | Groq has a free plan. The other two cost the same, but Anthropic's OpenAI-compatible endpoint rejects some valid OpenAI requests, and its docs do not recommend it for production. |
 | Chat page inside this project | A separate chatbot app | One thing to run, and the route is visible beside the conversation. |
 | Chats saved in the browser | Accounts and a chats table | No sign-up, and conversations never reach our database. They don't follow you to another device. |
 | Answer styles are instructions to the model | A different model per style | Works the same on every provider, so a style survives failover. |

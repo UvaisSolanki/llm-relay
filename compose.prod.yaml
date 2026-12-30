@@ -16,7 +16,7 @@ services:
   relay:
     <<: *service
     ports: !reset []
-    environment: { DEMO_MODE: "1", GROQ_API_KEY: "", GEMINI_API_KEY: "", OPENAI_API_KEY: "" }
+    environment: { DEMO_MODE: "1", GROQ_API_KEY: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" }
   alpha: *service
   beta: *service
   postgres:

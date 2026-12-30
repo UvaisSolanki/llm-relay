@@ -110,8 +110,8 @@ The `chat` model tries them in this order:
 | Order | Provider | Model | Cost |
 |---|---|---|---|
 | 1 | Groq | `openai/gpt-oss-20b` | Free plan with daily limits |
-| 2 | Gemini | `gemini-3.5-flash-lite` | Free tier, which may use your messages to improve Google's products |
-| 3 | OpenAI | `gpt-6-luna` | Paid: $0.10 in, $0.50 out per 1M tokens |
+| 2 | OpenAI | `gpt-6-luna` | Paid: $0.10 in, $0.50 out per 1M tokens |
+| 3 | Anthropic | `claude-haiku-5-5` | Paid: $0.10 in, $0.50 out per 1M tokens |
 
 Restart with `docker compose up -d --wait`, open the page and enter your admin token. Chat then has
 its own limit of 60 requests a minute and a $5 monthly budget. Switching a real provider to **Down**

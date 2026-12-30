@@ -10,3 +10,4 @@ dist/
 *.tfstate*
 *.tfvars
 evals/data/
+*[Kk]eys*.txt

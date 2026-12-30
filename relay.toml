@@ -14,29 +14,34 @@ fake = true
 # Real providers. Each is ignored unless its key is set, and all are ignored when DEMO_MODE=1.
 # Models and prices checked 2026-12-30:
 #   https://console.groq.com/docs/models
-#   https://ai.google.dev/gemini-api/docs/pricing
 #   https://developers.openai.com/api/docs/pricing
+#   https://platform.claude.com/docs/en/about-claude/pricing
+#   https://platform.claude.com/docs/en/api/openai-sdk
 [providers.groq]
 base_url = "https://api.groq.com/openai/v1"
 timeout_s = 20
 api_key_env = "GROQ_API_KEY"
-
-[providers.gemini]
-base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
-timeout_s = 30
-api_key_env = "GEMINI_API_KEY"
 
 [providers.openai]
 base_url = "https://api.openai.com/v1"
 timeout_s = 30
 api_key_env = "OPENAI_API_KEY"
 
+[providers.anthropic]
+base_url = "https://api.anthropic.com/v1"
+timeout_s = 30
+api_key_env = "ANTHROPIC_API_KEY"
+
 [models]
-# Groq first, then Gemini because it has a free tier, then OpenAI because it is always paid.
+# Groq first because it has a free plan. The other two are paid and cost the same. Anthropic is last
+# because its OpenAI-compatible endpoint answers 400 to some valid OpenAI requests, such as
+# temperature below 1, and a 400 does not fail over.
+# ponytail: one price per model. claude-haiku-5-5 costs 5x this above 100,000 prompt tokens, so
+# such a request is under-counted. Add a price tier if prompts get that long.
 chat = [
   { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
-  { provider = "gemini", model = "gemini-3.5-flash-lite", input_price = 0.30, output_price = 2.50 },
   { provider = "openai", model = "gpt-6-luna", input_price = 0.10, output_price = 0.50 },
+  { provider = "anthropic", model = "claude-haiku-5-5", input_price = 0.10, output_price = 0.50 },
 ]
 gpt-oss-20b = [
   { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
