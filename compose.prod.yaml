@@ -1,0 +1,30 @@
+# Public demo: docker compose -f compose.yaml -f compose.prod.yaml up -d --build --wait
+# Only Caddy is reachable from outside, and only fake providers are loaded.
+x-service: &service
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${SITE:?set SITE to the public hostname} --to relay:8000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+    depends_on:
+      relay: { condition: service_healthy }
+  relay:
+    <<: *service
+    ports: !reset []
+    environment: { DEMO_MODE: "1", GROQ_API_KEY: "" }
+  alpha: *service
+  beta: *service
+  postgres:
+    <<: *service
+    ports: !reset []
+  redis:
+    <<: *service
+    ports: !reset []
+
+volumes:
+  caddy:
