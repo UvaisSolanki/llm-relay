@@ -11,7 +11,7 @@
 - [x] M7: semantic cache, with measured hit and wrong-hit rates
 - [x] M8: load test, README, demo GIF
 - [x] Answer styles and saved chats
-- [x] Chat page, with Groq, OpenAI and Anthropic configured in that order (Groq and Anthropic keys accepted, OpenAI key still needs replacing; real chat replies and real failover not tried yet)
+- [x] Chat page, with Groq, OpenAI and Anthropic configured in that order (real failover seen on 2026-12-30: Groq 429, OpenAI 401, Anthropic answered in 2.0 s; a real OpenAI reply not tried yet)
 
 ## Next
 1. Add provider keys and try the chat with real answers (README, "Use real providers").
