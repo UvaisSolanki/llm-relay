@@ -123,6 +123,10 @@ To let another app use the relay, give it its own key:
 docker compose exec relay python -m app.keys create --name my-app --rpm 60 --budget-usd 5
 ```
 
+The `sql` model has the same providers in another order, and `gpt-oss-20b`, `gpt-6-luna` and
+`claude-haiku-5-5` each use one provider only. If a model rejects an option such as `temperature`, list it
+under `omit` in `relay.toml` and the relay leaves it out for that model.
+
 To change models or add another OpenAI-compatible provider, edit [relay.toml](relay.toml). A new
 provider's key also needs a line in `compose.yaml`.
 

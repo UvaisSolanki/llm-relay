@@ -20,6 +20,8 @@ class Target:
     model: str
     input_price: float
     output_price: float
+    # Request fields this model rejects, left out before sending.
+    omit: tuple[str, ...] = ()
 
     def cost_nanos(self, input_tokens: int, output_tokens: int) -> int:
         # $1 per 1M tokens is 1000 nano-dollars per token. Integers avoid float drift in totals.
@@ -50,7 +52,13 @@ def load_config(path: str, demo_mode: bool) -> Config:
         if unknown:
             raise ValueError(f"model {model!r} uses unknown providers: {sorted(unknown)}")
         usable = [
-            Target(providers[t["provider"]], t["model"], t["input_price"], t["output_price"])
+            Target(
+                providers[t["provider"]],
+                t["model"],
+                t["input_price"],
+                t["output_price"],
+                tuple(t.get("omit", ())),
+            )
             for t in targets
             if t["provider"] in providers
         ]

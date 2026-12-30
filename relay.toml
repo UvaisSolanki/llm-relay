@@ -34,17 +34,34 @@ api_key_env = "ANTHROPIC_API_KEY"
 
 [models]
 # Groq first because it has a free plan. The other two are paid and cost the same. Anthropic is last
-# because its OpenAI-compatible endpoint answers 400 to some valid OpenAI requests, such as
-# temperature below 1, and a 400 does not fail over.
+# because its OpenAI-compatible endpoint supports the fewest options.
+# "omit" lists request fields a model answers 400 to. A 400 does not fail over, so without it a
+# request the first provider accepts would fail on its backup. Checked 2026-12-30: gpt-6-luna accepts
+# only the default temperature and top_p, and Claude rejects a temperature below 1:
+#   https://platform.claude.com/docs/en/api/openai-sdk
 # ponytail: one price per model. claude-haiku-5-5 costs 5x this above 100,000 prompt tokens, so
 # such a request is under-counted. Add a price tier if prompts get that long.
 chat = [
   { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
-  { provider = "openai", model = "gpt-6-luna", input_price = 0.10, output_price = 0.50 },
-  { provider = "anthropic", model = "claude-haiku-5-5", input_price = 0.10, output_price = 0.50 },
+  { provider = "openai", model = "gpt-6-luna", input_price = 0.10, output_price = 0.50, omit = ["temperature", "top_p"] },
+  { provider = "anthropic", model = "claude-haiku-5-5", input_price = 0.10, output_price = 0.50, omit = ["temperature", "top_p"] },
 ]
+# For apps that turn questions into SQL. The backups cost the same and score almost
+# the same on such questions: Anthropic 56 of 56, OpenAI 55 (Ask Your Database, 2026-12-30).
+sql = [
+  { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
+  { provider = "anthropic", model = "claude-haiku-5-5", input_price = 0.10, output_price = 0.50, omit = ["temperature", "top_p"] },
+  { provider = "openai", model = "gpt-6-luna", input_price = 0.10, output_price = 0.50, omit = ["temperature", "top_p"] },
+]
+# One provider each, for apps that need to know which model answers, such as evaluations.
 gpt-oss-20b = [
   { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
+]
+gpt-6-luna = [
+  { provider = "openai", model = "gpt-6-luna", input_price = 0.10, output_price = 0.50, omit = ["temperature", "top_p"] },
+]
+claude-haiku-5-5 = [
+  { provider = "anthropic", model = "claude-haiku-5-5", input_price = 0.10, output_price = 0.50, omit = ["temperature", "top_p"] },
 ]
 demo = [
   { provider = "alpha", model = "fake-alpha", input_price = 0.50, output_price = 1.50 },

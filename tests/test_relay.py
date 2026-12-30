@@ -1,4 +1,6 @@
 import asyncio
+import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -54,6 +56,27 @@ async def test_failover(alpha, expected_calls):
     assert calls == expected_calls
     assert call.target.provider.name == expected_calls[-1]
     assert call.usage == (10, 2)
+
+
+async def test_fields_a_model_rejects_are_left_out_for_that_model_only():
+    sent = {}
+
+    def record(response):
+        def handler(request):
+            sent[request.url.host] = json.loads(request.content)
+            return response(request)
+
+        return handler
+
+    relay, _ = make(record(status(429)), record(ok))
+    alpha, beta = relay.config.routes["demo"]
+    relay.config.routes["demo"] = [alpha, replace(beta, omit=("temperature",))]
+    body = {**BODY, "temperature": 0}
+    await relay.send(Call("demo", stream=False), body)
+    assert sent["alpha"]["temperature"] == 0
+    assert "temperature" not in sent["beta"]
+    assert sent["beta"]["messages"] == BODY["messages"]
+    assert body["temperature"] == 0
 
 
 async def test_bad_request_is_not_sent_to_another_provider():

@@ -250,11 +250,12 @@ class Relay:
 
     def _request(self, target: Target, body: dict[str, Any]) -> httpx.Request:
         provider = target.provider
+        kept = {k: v for k, v in body.items() if k not in target.omit}
         headers = {"authorization": f"Bearer {provider.api_key}"} if provider.api_key else {}
         return self.client.build_request(
             "POST",
             f"{provider.base_url}/chat/completions",
-            json={**body, "model": target.model},
+            json={**kept, "model": target.model},
             headers=headers,
             timeout=httpx.Timeout(provider.timeout_s, connect=min(2, provider.timeout_s)),
         )

@@ -10,6 +10,7 @@
 | No failover after the first word | Restart on the next provider | The user would see two answers joined together. An honest error is better. |
 | Don't retry a timeout on the same provider | Retry everything | The user has already waited once. The next provider is a better bet. |
 | Don't fail over on HTTP 400, 413 or 422 | Try everyone | The request is wrong, so every provider would reject it. |
+| `omit` lists the fields a model rejects | Fail over on 400 | Backups reject some valid options, such as `temperature: 0`. Leaving them out keeps the backup usable, and a request that really is wrong still fails at once. |
 | Circuit state in memory | Redis | No network call per request. Each copy learns about an outage by itself, which is fine for one. |
 | Token bucket rate limit | Fixed one-minute window | A fixed window allows a double burst around the minute boundary. |
 | Redis for rate limits | Postgres | Rewritten on every request and harmless to lose. |
