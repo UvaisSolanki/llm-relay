@@ -16,6 +16,7 @@ import { Track } from "./Track";
 const MAX_ROWS = 50;
 const OUTCOMES: Record<string, string> = {
   ok: "answered",
+  hit: "hit",
   timeout: "timed out",
   unreachable: "unreachable",
   connection_lost: "connection lost",
@@ -25,6 +26,7 @@ const OUTCOMES: Record<string, string> = {
 };
 const STATUSES: Record<string, string> = {
   ok: "Answered",
+  cached: "From cache",
   pending: "Running",
   failed: "Failed",
   interrupted: "Cut off",
@@ -93,7 +95,7 @@ export function App() {
 
   const finished = rows.filter((r) => r.status !== "pending");
   const rerouted = finished.filter((r) => r.status === "ok" && r.attempts.length > 1).length;
-  const answered = finished.filter((r) => r.status === "ok").length;
+  const answered = finished.filter((r) => ["ok", "cached"].includes(r.status)).length;
 
   return (
     <main>
@@ -108,9 +110,9 @@ export function App() {
         <Track providers={overview.providers} listen={listen} />
         <div className="levers">
           {overview.providers
-            .filter((p) => p.fake)
+            .filter((p) => p.mode)
             .map((p) => (
-              <Lever key={p.name} name={p.name} />
+              <Lever key={p.name} name={p.name} mode={p.mode!} />
             ))}
         </div>
       </section>
@@ -131,19 +133,15 @@ export function App() {
   );
 }
 
-function Lever({ name }: { name: string }) {
-  const [mode, set] = useState<Mode>("ok");
+function Lever({ name, mode }: { name: string; mode: Mode }) {
   const [error, setError] = useState(false);
   const labels: Record<Mode, string> = { ok: "Running", down: "Down", hang: "Not replying" };
 
   async function pull(next: Mode) {
-    const before = mode;
-    set(next);
     setError(false);
     try {
       await setMode(name, next);
     } catch {
-      set(before);
       setError(true);
     }
   }
@@ -164,6 +162,7 @@ function Lever({ name }: { name: string }) {
 
 function Traffic({ model }: { model: string }) {
   const [steady, setSteady] = useState(false);
+  const [useCache, setUseCache] = useState(false);
   const [question, setQuestion] = useState("Why do trains need signals?");
   const [answer, setAnswer] = useState("");
   const [note, setNote] = useState("");
@@ -172,7 +171,7 @@ function Traffic({ model }: { model: string }) {
   useEffect(() => {
     if (!steady) return;
     const timer = setInterval(() => {
-      if (!document.hidden) ask(model, "Steady traffic", () => {}).catch(() => {});
+      if (!document.hidden) ask(model, "Steady traffic", false, () => {}).catch(() => {});
     }, 700);
     return () => clearInterval(timer);
   }, [steady, model]);
@@ -183,7 +182,7 @@ function Traffic({ model }: { model: string }) {
     setAnswer("");
     setNote("");
     try {
-      const provider = await ask(model, question, (text) => setAnswer((a) => a + text));
+      const provider = await ask(model, question, useCache, (text) => setAnswer((a) => a + text));
       setNote(`Answered by ${provider}`);
     } catch (error) {
       setNote((error as Error).message);
@@ -205,6 +204,10 @@ function Traffic({ model }: { model: string }) {
           />
           <button disabled={busy}>Send request</button>
         </div>
+        <label className="steady">
+          <input type="checkbox" checked={useCache} onChange={(e) => setUseCache(e.target.checked)} />
+          Reuse answers to similar questions
+        </label>
         <label className="steady">
           <input type="checkbox" checked={steady} onChange={(e) => setSteady(e.target.checked)} />
           Keep sending requests

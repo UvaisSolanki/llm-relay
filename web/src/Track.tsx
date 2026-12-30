@@ -43,11 +43,11 @@ export function Track({ providers, listen }: Props) {
       const train = "id" in e ? trains.get(e.id) : undefined;
       if (!train) return;
       if (e.type === "try") train.goTo(paths.get(e.provider));
-      if (e.type === "attempt" && e.outcome !== "ok" && !e.outcome.startsWith("skipped"))
+      if (e.type === "attempt" && !["ok", "hit", "skipped_circuit_open"].includes(e.outcome))
         train.backOut();
       if (e.type === "done") {
         trains.delete(e.id);
-        train.finish(e.status === "ok");
+        train.finish(e.status === "ok" || e.status === "cached");
       }
     });
     return () => {

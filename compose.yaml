@@ -9,6 +9,7 @@ services:
       DATABASE_URL: postgresql://relay:relay@postgres:5432/relay
       REDIS_URL: redis://redis:6379/0
       DEMO_MODE: ${DEMO_MODE:-1}
+      SEMANTIC_CACHE: ${SEMANTIC_CACHE:-1}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
     depends_on:
@@ -27,6 +28,12 @@ services:
   beta:
     <<: *fake
     environment: { PROVIDER_NAME: beta }
+
+  loadtest:
+    build: .
+    profiles: [loadtest]
+    command: python -m loadtest.run
+    environment: { DATABASE_URL: "postgresql://relay:relay@postgres:5432/relay" }
 
   postgres:
     image: pgvector/pgvector:pg17

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
@@ -10,11 +11,12 @@ from typing import Annotated, Any, Literal
 import asyncpg
 import httpx
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
 
+from app.cache import SemanticCache, cacheable_answer, load_embedder
 from app.config import load_config
 from app.events import EventBus
 from app.limits import seconds_to_wait
@@ -38,6 +40,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.events = EventBus()
     app.state.background = set()
+    app.state.cache = None
+    if os.environ.get("SEMANTIC_CACHE") == "1":
+        app.state.cache = SemanticCache(app.state.store.pool, load_embedder())
     if DEMO_MODE:
         # A public key on purpose: in demo mode only fake providers are loaded.
         await app.state.store.create_key("demo", 120, 10_000, DEMO_KEY)
@@ -157,6 +162,37 @@ class RelayStreamingResponse(StreamingResponse):
             self.on_close()
 
 
+def publish_done(events: EventBus, call: Call, cost: int) -> None:
+    provider = call.target.provider.name if call.target else None
+    events.publish(
+        "done", id=call.id, provider=provider, status=call.status, cost_nanos=cost,
+        latency_ms=call.elapsed_ms(),
+    )  # fmt: skip
+
+
+async def serve_cached(state: Any, key: ApiKey, call: Call, answer: str) -> Any:
+    call.status = "cached"
+    attempt = {"provider": "cache", "outcome": "hit", "at_ms": call.elapsed_ms()}
+    call.attempts.append(attempt)
+    state.events.publish("request", id=call.id, key=key.name, model=call.model)
+    state.events.publish("attempt", id=call.id, **attempt)
+    await state.store.settle(key, call, None, 0, 0, (0, 0))
+    publish_done(state.events, call, 0)
+
+    headers = {"x-request-id": call.id, "x-relay-provider": "cache"}
+    base = {"id": f"chatcmpl-{call.id}", "created": int(time.time()), "model": call.model}
+    message = {"role": "assistant", "content": answer}
+    if not call.stream:
+        choice = {"index": 0, "message": message, "finish_reason": "stop"}
+        usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        payload = {**base, "object": "chat.completion", "choices": [choice], "usage": usage}
+        return JSONResponse(payload, headers=headers)
+    choice = {"index": 0, "delta": message, "finish_reason": "stop"}
+    chunk = {**base, "object": "chat.completion.chunk", "choices": [choice]}
+    text = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n"
+    return Response(text, media_type="text/event-stream", headers=headers)
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(request: Request, key: CurrentKey) -> Any:
     state = request.app.state
@@ -173,13 +209,19 @@ async def chat_completions(request: Request, key: CurrentKey) -> Any:
     if not max_output:
         max_output = body["max_tokens"] = DEFAULT_MAX_TOKENS
 
+    call = Call(chat.model, chat.stream)
+    question = None
+    if state.cache and request.headers.get("x-relay-cache") == "on":
+        question = await state.cache.prepare(str(key.id), body)
+        if question and (answer := await state.cache.find(question)):
+            return await serve_cached(state, key, call, answer)
+
     # Worst case: a token is at least one byte, so the body size caps the input tokens.
     reserved = max(t.cost_nanos(body_bytes, max_output) for t in relay.config.routes[chat.model])
     month = await state.store.reserve(key, reserved)
     if not month:
         raise ApiError(429, "Monthly budget reached for this API key.", "insufficient_quota")
 
-    call = Call(chat.model, chat.stream)
     state.events.publish("request", id=call.id, key=key.name, model=call.model)
 
     async def finish(stream: Any = None) -> None:
@@ -190,15 +232,14 @@ async def chat_completions(request: Request, key: CurrentKey) -> Any:
             (body_bytes // 4, call.content_chunks) if call.content_chunks else (0, 0)
         )
         cost = call.target.cost_nanos(*usage) if call.target else 0
-        provider = call.target.provider.name if call.target else None
         try:
             await state.store.settle(key, call, month, reserved, cost, usage)
+            payload = stream.as_payload() if stream else result
+            if question and call.status == "ok" and (answer := cacheable_answer(payload)):
+                await state.cache.save(question, answer)
         except Exception:
             log.exception("could not settle request %s", call.id)
-        state.events.publish(
-            "done", id=call.id, provider=provider, status=call.status, cost_nanos=cost,
-            input_tokens=usage[0], output_tokens=usage[1], latency_ms=call.elapsed_ms(),
-        )  # fmt: skip
+        publish_done(state.events, call, cost)
 
     def finish_in_background(stream: Any = None) -> None:
         # A separate task, because this one may already be cancelled by a client hanging up.
@@ -206,6 +247,7 @@ async def chat_completions(request: Request, key: CurrentKey) -> Any:
         state.background.add(task)
         task.add_done_callback(state.background.discard)
 
+    result = None
     try:
         result = await relay.send(call, body)
     except RequestRejected as e:
@@ -313,6 +355,8 @@ async def set_mode(name: str, mode: Mode, request: Request) -> Mode:
         (await relay.client.post(url, json=mode.model_dump(), timeout=3)).raise_for_status()
     except httpx.HTTPError:
         raise ApiError(502, f"Could not reach {name}.", "provider_unreachable") from None
+    relay.modes[name] = mode.mode
+    request.app.state.events.publish("providers", providers=relay.provider_states())
     return mode
 
 

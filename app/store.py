@@ -84,7 +84,13 @@ class Store:
         )  # fmt: skip
 
     async def settle(
-        self, key: ApiKey, call: Call, month: date, reserved: int, cost: int, usage: tuple[int, int]
+        self,
+        key: ApiKey,
+        call: Call,
+        month: date | None,
+        reserved: int,
+        cost: int,
+        usage: tuple[int, int],
     ) -> None:
         """Replace the reservation with the real cost and write the log row, together."""
         # ponytail: if the process dies before this runs, the reservation stays spent. That errs

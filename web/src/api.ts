@@ -1,6 +1,6 @@
 export type Circuit = "closed" | "open" | "half_open";
 export type Mode = "ok" | "down" | "hang";
-export type Provider = { name: string; fake: boolean; circuit: Circuit };
+export type Provider = { name: string; mode: Mode | null; circuit: Circuit };
 export type Attempt = { provider: string; outcome: string; at_ms: number };
 export type RelayRequest = {
   id: string;
@@ -22,7 +22,7 @@ export type RelayEvent =
   | { type: "providers"; providers: Provider[] }
   | { type: "request"; id: string; key: string; model: string }
   | { type: "try"; id: string; provider: string }
-  | ({ type: "attempt"; id: string; circuit: Circuit } & Attempt)
+  | ({ type: "attempt"; id: string } & Attempt)
   | {
       type: "done";
       id: string;
@@ -77,11 +77,16 @@ export const setMode = (provider: string, mode: Mode) =>
 export async function ask(
   model: string,
   content: string,
+  useCache: boolean,
   onText: (text: string) => void,
 ): Promise<string> {
   const response = await fetch("/v1/chat/completions", {
     method: "POST",
-    headers: { authorization: "Bearer rk_demo", "content-type": "application/json" },
+    headers: {
+      authorization: "Bearer rk_demo",
+      "content-type": "application/json",
+      "x-relay-cache": useCache ? "on" : "off",
+    },
     body: JSON.stringify({ model, stream: true, messages: [{ role: "user", content }] }),
   });
   if (!response.ok) throw new Error((await response.json()).error.message);

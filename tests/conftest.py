@@ -4,6 +4,7 @@ PG = os.environ.setdefault("TEST_PG", "postgresql://relay:relay@127.0.0.1:15432"
 os.environ["DATABASE_URL"] = f"{PG}/relay_test"
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS", "redis://127.0.0.1:16379") + "/1"
 os.environ["DEMO_MODE"] = "0"
+os.environ["SEMANTIC_CACHE"] = "0"
 os.environ["ADMIN_TOKEN"] = "test-admin"
 os.environ.pop("GROQ_API_KEY", None)
 

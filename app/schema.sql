@@ -32,3 +32,16 @@ CREATE TABLE IF NOT EXISTS request_log (
     ttft_ms integer
 );
 CREATE INDEX IF NOT EXISTS request_log_created_at ON request_log (created_at DESC);
+
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- Only filled for requests that opt in. Holds answers and question embeddings, not question text.
+CREATE TABLE IF NOT EXISTS response_cache (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    context_hash text NOT NULL,
+    embedding vector(384) NOT NULL,
+    answer text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS response_cache_context ON response_cache (context_hash);
+CREATE INDEX IF NOT EXISTS response_cache_created_at ON response_cache (created_at);

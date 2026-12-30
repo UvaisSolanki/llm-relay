@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "asyncpg>=0.32.0",
     "fastapi",
+    "fastembed>=0.10.0",
     "httpx>=0.29.0",
     "redis>=8.2.1",
     "uvicorn[standard]",

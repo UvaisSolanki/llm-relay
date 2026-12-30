@@ -116,6 +116,14 @@ class UpstreamStream:
         self.chunks = _read_chunks(response)
         self.buffer: list[dict[str, Any]] = []
         self.settled = False
+        self.text = ""
+        self.used_tools = False
+        self.finish_reason: str | None = None
+
+    def as_payload(self) -> dict[str, Any]:
+        """The streamed answer in the shape of a normal response."""
+        message = {"content": self.text, "tool_calls": self.used_tools}
+        return {"choices": [{"message": message, "finish_reason": self.finish_reason}]}
 
     async def wait_for_output(self) -> None:
         # A role-only first chunk is not an answer yet, so hold it back: until real output
@@ -150,6 +158,11 @@ class UpstreamStream:
     def _track(self, chunk: dict[str, Any]) -> dict[str, Any]:
         self.call.read_usage(chunk)
         self.call.content_chunks += _has_output(chunk)
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            self.text += delta.get("content") or ""
+            self.used_tools = self.used_tools or bool(delta.get("tool_calls"))
+            self.finish_reason = choice.get("finish_reason") or self.finish_reason
         return chunk
 
     async def close(self) -> None:
@@ -166,10 +179,15 @@ class Relay:
         self.client = client
         self.events = events
         self.breakers = {name: CircuitBreaker() for name in config.providers}
+        self.modes = {p.name: "ok" for p in config.providers.values() if p.fake}
 
     def provider_states(self) -> list[dict[str, Any]]:
         return [
-            {"name": p.name, "fake": p.fake, "circuit": self.breakers[p.name].state}
+            {
+                "name": p.name,
+                "mode": self.modes.get(p.name),  # None for real providers: no off switch
+                "circuit": self.breakers[p.name].state,
+            }
             for p in self.config.providers.values()
         ]
 
