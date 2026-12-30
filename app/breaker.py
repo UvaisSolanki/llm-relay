@@ -46,6 +46,8 @@ class CircuitBreaker:
         self.probing = False
 
     def failure(self) -> None:
+        if self.state != "closed" and not self.probing:
+            return  # an old request failed late; it must not restart the cooldown
         self.failures += 1
         if self.probing or self.failures >= self.threshold:
             self.opened_at = self.clock()
