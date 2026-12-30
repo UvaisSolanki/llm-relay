@@ -1,7 +1,7 @@
 # Status
 
 - [x] M0: FastAPI app, health check, test, CI
-- [x] M1: relay to a fake provider, then a real one (Groq is configured but not tried: needs a key)
+- [x] M1: relay to a provider
 - [x] M2: streaming
 - [x] M3: retries, circuit breaker, failover
 - [x] M4: API keys, rate limits, budgets, request log
@@ -10,7 +10,8 @@
       locally. Not applied: needs working AWS credentials and approval to spend.
 - [x] M7: semantic cache, with measured hit and wrong-hit rates
 - [x] M8: load test, README, demo GIF
+- [x] Chat page, with Groq, Gemini and OpenAI configured in that order (not tried: needs keys)
 
 ## Next
-1. Try Groq with a free key (README, "Use a real provider").
+1. Add provider keys and try the chat with real answers (README, "Use real providers").
 2. Deploy to AWS (README, "Deploy to AWS"), then add the live link to the README.

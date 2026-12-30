@@ -11,18 +11,37 @@ base_url = "http://beta:9000/v1"
 timeout_s = 3
 fake = true
 
-# Real provider. Ignored unless GROQ_API_KEY is set, and always ignored when DEMO_MODE=1.
-# Model and prices checked 2026-12-30: https://console.groq.com/docs/models
+# Real providers. Each is ignored unless its key is set, and all are ignored when DEMO_MODE=1.
+# Models and prices checked 2026-12-30:
+#   https://console.groq.com/docs/models
+#   https://ai.google.dev/gemini-api/docs/pricing
+#   https://developers.openai.com/api/docs/pricing
 [providers.groq]
 base_url = "https://api.groq.com/openai/v1"
-timeout_s = 60
+timeout_s = 20
 api_key_env = "GROQ_API_KEY"
 
+[providers.gemini]
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+timeout_s = 30
+api_key_env = "GEMINI_API_KEY"
+
+[providers.openai]
+base_url = "https://api.openai.com/v1"
+timeout_s = 30
+api_key_env = "OPENAI_API_KEY"
+
 [models]
-demo = [
-  { provider = "alpha", model = "fake-alpha", input_price = 0.50, output_price = 1.50 },
-  { provider = "beta", model = "fake-beta", input_price = 0.80, output_price = 2.40 },
+# Groq first, then Gemini because it has a free tier, then OpenAI because it is always paid.
+chat = [
+  { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
+  { provider = "gemini", model = "gemini-3.5-flash-lite", input_price = 0.30, output_price = 2.50 },
+  { provider = "openai", model = "gpt-6-luna", input_price = 0.10, output_price = 0.50 },
 ]
 gpt-oss-20b = [
   { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
+]
+demo = [
+  { provider = "alpha", model = "fake-alpha", input_price = 0.50, output_price = 1.50 },
+  { provider = "beta", model = "fake-beta", input_price = 0.80, output_price = 2.40 },
 ]

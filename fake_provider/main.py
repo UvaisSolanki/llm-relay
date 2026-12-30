@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
@@ -10,6 +11,8 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+
+from fake_provider.answers import answer
 
 NAME = os.environ.get("PROVIDER_NAME", "fake")
 WORD_DELAY_S = float(os.environ.get("WORD_DELAY_S", "0.04"))
@@ -37,8 +40,8 @@ async def set_control(new: Control) -> Control:
 
 
 def _answer(body: dict[str, Any]) -> tuple[list[str], dict[str, int]]:
-    question = str(body["messages"][-1].get("content", ""))
-    words = f"Hello from {NAME}. You asked: {question[:200]}".split()
+    text = answer(str(body["messages"][-1].get("content", "")))
+    words = re.findall(r"\s*\S+", text)  # each word keeps the space or line break before it
     prompt_tokens = sum(len(str(m.get("content", "")).split()) for m in body["messages"])
     usage = {
         "prompt_tokens": prompt_tokens,
@@ -59,7 +62,7 @@ async def chat(body: dict[str, Any]) -> Any:
     if body.get("stream"):
         return StreamingResponse(_stream(base, words, usage), media_type="text/event-stream")
     await asyncio.sleep(WORD_DELAY_S * 3)
-    message = {"role": "assistant", "content": " ".join(words)}
+    message = {"role": "assistant", "content": "".join(words)}
     choice = {"index": 0, "message": message, "finish_reason": "stop"}
     return {**base, "object": "chat.completion", "choices": [choice], "usage": usage}
 
@@ -73,11 +76,11 @@ async def _stream(
         return f"data: {json.dumps(chunk)}\n\n"
 
     yield event({"role": "assistant", "content": ""})
-    for i, word in enumerate(words):
+    for word in words:
         await asyncio.sleep(WORD_DELAY_S)
         if control.mode == "down":
             return  # cut off mid-answer, like a crashed server
-        yield event({"content": word if i == 0 else f" {word}"})
+        yield event({"content": word})
     yield event({}, "stop")
     tail = {**base, "object": "chat.completion.chunk", "choices": [], "usage": usage}
     yield f"data: {json.dumps(tail)}\n\ndata: [DONE]\n\n"

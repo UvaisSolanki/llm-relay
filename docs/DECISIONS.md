@@ -20,6 +20,11 @@
 | SHA-256 for API keys | bcrypt | Keys are long and random, so they can't be guessed. bcrypt would slow every request. |
 | Server-sent events for the dashboard | WebSockets | Data only flows one way, and it is plain HTTP. |
 | Embedding model on our own CPU | An embeddings API | Free, and questions stay on our server. Costs about 200 MB of memory. |
+| Groq, then Gemini, then OpenAI | Cheapest first | Groq and Gemini have free tiers. OpenAI is always paid, so it is the last resort. |
+| Chat page inside this project | A separate chatbot app | One thing to run, and the route is visible beside the conversation. |
+| The admin token doubles as the chat page's API key | Paste a second key | One secret to enter. It still has its own rate limit and budget. |
+| Pretend outages for real providers | Remove the key to test | Shows failover on demand without breaking anything. |
+| Always send `max_completion_tokens` | Pass on whatever the app sent | Groq has deprecated `max_tokens`, and newer OpenAI models reject it. |
 | pgvector | A vector database | Postgres is already here. |
 | Cache is opt-in, threshold 0.98 | On for everyone | Even at 0.98, 9.1% of hits were wrong on the test set. |
 | One EC2 server with Docker Compose | ECS, RDS and ElastiCache | Several times cheaper, and the same setup as on a laptop. No spare copy, which a demo can live with. |

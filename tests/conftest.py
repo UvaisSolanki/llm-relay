@@ -6,7 +6,8 @@ os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS", "redis://127.0.0.1:16379"
 os.environ["DEMO_MODE"] = "0"
 os.environ["SEMANTIC_CACHE"] = "0"
 os.environ["ADMIN_TOKEN"] = "test-admin"
-os.environ.pop("GROQ_API_KEY", None)
+for name in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+    os.environ.pop(name, None)
 
 import asyncpg
 import pytest

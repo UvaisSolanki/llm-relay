@@ -28,6 +28,7 @@ log = logging.getLogger("relay")
 MAX_BODY_BYTES = 1_000_000
 DEFAULT_MAX_TOKENS = 1024
 DEMO_KEY = "rk_demo"
+DASHBOARD_BUDGET_USD = 5
 DEMO_MODE = os.environ.get("DEMO_MODE") == "1"
 
 
@@ -46,6 +47,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if DEMO_MODE:
         # A public key on purpose: in demo mode only fake providers are loaded.
         await app.state.store.create_key("demo", 120, 10_000, DEMO_KEY)
+    elif token := os.environ.get("ADMIN_TOKEN"):
+        # Lets the chat page use the token it already has, with a limit and budget like any app.
+        await app.state.store.set_dashboard_key(token, 60, DASHBOARD_BUDGET_USD)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=100)
     async with httpx.AsyncClient(limits=limits) as client:
         app.state.relay = Relay(config, client, app.state.events)
@@ -205,9 +209,10 @@ async def chat_completions(request: Request, key: CurrentKey) -> Any:
     if chat.model not in relay.config.routes:
         raise ApiError(404, f"Model {chat.model!r} does not exist.", "model_not_found")
     body = chat.model_dump(exclude_unset=True)
-    max_output = chat.max_completion_tokens or chat.max_tokens
-    if not max_output:
-        max_output = body["max_tokens"] = DEFAULT_MAX_TOKENS
+    # Newer OpenAI models reject the older name, `max_tokens`, so always send the current one.
+    max_output = chat.max_completion_tokens or chat.max_tokens or DEFAULT_MAX_TOKENS
+    body.pop("max_tokens", None)
+    body["max_completion_tokens"] = max_output
 
     call = Call(chat.model, chat.stream)
     question = None
@@ -308,7 +313,10 @@ async def overview(request: Request) -> dict[str, Any]:
     state = request.app.state
     return {
         "demo": DEMO_MODE,
-        "models": list(state.relay.config.routes),
+        "models": {
+            model: [t.provider.name for t in targets]
+            for model, targets in state.relay.config.routes.items()
+        },
         "providers": state.relay.provider_states(),
         "requests": await state.store.recent(),
     }
@@ -348,13 +356,16 @@ class Mode(BaseModel):
 async def set_mode(name: str, mode: Mode, request: Request) -> Mode:
     relay: Relay = request.app.state.relay
     provider = relay.config.providers.get(name)
-    if not provider or not provider.fake:
-        raise ApiError(404, "Only fake providers have an off switch.", "not_a_fake_provider")
-    url = f"{provider.base_url.removesuffix('/v1')}/control"
-    try:
-        (await relay.client.post(url, json=mode.model_dump(), timeout=3)).raise_for_status()
-    except httpx.HTTPError:
-        raise ApiError(502, f"Could not reach {name}.", "provider_unreachable") from None
+    if not provider:
+        raise ApiError(404, f"Provider {name!r} does not exist.", "provider_not_found")
+    if provider.fake:
+        url = f"{provider.base_url.removesuffix('/v1')}/control"
+        try:
+            (await relay.client.post(url, json=mode.model_dump(), timeout=3)).raise_for_status()
+        except httpx.HTTPError:
+            raise ApiError(502, f"Could not reach {name}.", "provider_unreachable") from None
+    elif mode.mode == "hang":
+        raise ApiError(400, "Real providers can only be set to ok or down.", "invalid_mode")
     relay.modes[name] = mode.mode
     request.app.state.events.publish("providers", providers=relay.provider_states())
     return mode

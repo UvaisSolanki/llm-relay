@@ -51,6 +51,22 @@ class Store:
         )  # fmt: skip
         return key
 
+    async def set_dashboard_key(self, key: str, rpm: int, budget_usd: float) -> None:
+        """Keep exactly one dashboard key: changing ADMIN_TOKEN turns the old one off."""
+        name = "dashboard"
+        async with self.pool.acquire() as conn, conn.transaction():
+            await conn.execute(
+                """UPDATE api_keys SET revoked_at = now()
+                   WHERE name = $1 AND key_hash <> $2 AND revoked_at IS NULL""",
+                name, hash_key(key),
+            )  # fmt: skip
+            await conn.execute(
+                """INSERT INTO api_keys (name, key_hash, rpm, budget_nanos)
+                   VALUES ($1, $2, $3, $4)
+                   ON CONFLICT (key_hash) DO UPDATE SET revoked_at = NULL""",
+                name, hash_key(key), rpm, round(budget_usd * NANOS_PER_USD),
+            )  # fmt: skip
+
     async def revoke_key(self, name: str) -> int:
         rows = await self.pool.fetch(
             """UPDATE api_keys SET revoked_at = now()

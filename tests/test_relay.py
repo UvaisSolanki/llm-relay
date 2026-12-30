@@ -71,6 +71,15 @@ async def test_open_circuit_skips_the_provider():
     assert calls == ["alpha", "alpha", "beta", "alpha", "beta", "beta"]
 
 
+async def test_simulated_outage_of_a_real_provider_fails_over_without_calling_it():
+    relay, calls = make(ok, ok)
+    relay.modes["alpha"] = "down"
+    call = Call("demo", stream=False)
+    await relay.send(call, BODY)
+    assert calls == ["beta"]
+    assert call.attempts[0]["outcome"] == "simulated_outage"
+
+
 async def test_everything_down():
     relay, _ = make(status(503), status(503))
     call = Call("demo", stream=False)
@@ -140,5 +149,5 @@ def test_demo_mode_never_loads_real_providers(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "secret-value")
     assert set(load_config("relay.toml", demo_mode=True).providers) == {"alpha", "beta"}
     config = load_config("relay.toml", demo_mode=False)
-    assert "gpt-oss-20b" in config.routes
+    assert [t.provider.name for t in config.routes["chat"]] == ["groq"]  # the only key we have
     assert "secret-value" not in repr(config)

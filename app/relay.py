@@ -179,13 +179,14 @@ class Relay:
         self.client = client
         self.events = events
         self.breakers = {name: CircuitBreaker() for name in config.providers}
-        self.modes = {p.name: "ok" for p in config.providers.values() if p.fake}
+        self.modes = dict.fromkeys(config.providers, "ok")
 
     def provider_states(self) -> list[dict[str, Any]]:
         return [
             {
                 "name": p.name,
-                "mode": self.modes.get(p.name),  # None for real providers: no off switch
+                "fake": p.fake,
+                "mode": self.modes[p.name],
                 "circuit": self.breakers[p.name].state,
             }
             for p in self.config.providers.values()
@@ -220,6 +221,9 @@ class Relay:
                 call.target = target
                 self.events.publish("try", id=call.id, provider=target.provider.name)
                 try:
+                    if not target.provider.fake and self.modes[target.provider.name] == "down":
+                        # We can't break a real provider, so act as if it just failed.
+                        raise ProviderError("simulated_outage")
                     async with asyncio.timeout(target.provider.timeout_s):
                         if call.stream:
                             return await self._open_stream(call, target, body)

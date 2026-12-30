@@ -5,7 +5,7 @@
 A server that sits between your apps and LLM providers. Apps speak the OpenAI API to it. When a
 provider fails, it moves requests to another one, and the app never notices.
 
-![Requests moving to a second provider after the first is switched off](docs/demo.gif)
+![A chat that keeps answering after its provider is switched off](docs/demo.gif)
 
 ## Try it
 
@@ -17,7 +17,11 @@ cd llm-relay
 docker compose up -d --build --wait
 ```
 
-Open <http://127.0.0.1:8000>, tick **Keep sending requests**, then switch **alpha** to **Down**.
+Open <http://127.0.0.1:8000>, ask something, switch **alpha** to **Down**, and ask again. The second
+answer comes from beta. **Mission control** shows the route, time and cost of every request.
+
+The fake providers only know a few prepared answers. For real ones, see
+[Use real providers](#use-real-providers).
 
 It works with OpenAI client libraries, because it speaks the same API:
 
@@ -41,7 +45,8 @@ reply = client.chat.completions.create(
   corrected afterwards, so parallel requests can't overspend together.
 - **Request log** with tokens, cost, latency and every provider tried. Prompts are not logged.
 - **Semantic cache.** Optionally reuses an answer when a new question means the same thing.
-- **Mission control.** A live view of requests, with switches to break the fake providers.
+- **Chat.** Talk to a model through the relay, and see which provider wrote each answer.
+- **Mission control.** A live view of every request, with switches to take providers down.
 
 ## How it works
 
@@ -52,7 +57,7 @@ flowchart LR
     relay -->|if A fails| b[Provider B]
     relay --- redis[(Redis<br>rate limits)]
     relay --- pg[(Postgres<br>keys, budgets,<br>log, cache)]
-    relay -->|live events| ui[Mission control]
+    relay <-->|chat, live events| ui[Web page]
 ```
 
 | Path | Contents |
@@ -63,7 +68,7 @@ flowchart LR
 | `app/store.py`, `app/limits.py` | Keys, budgets and log in Postgres; rate limits in Redis |
 | `app/cache.py` | Semantic cache |
 | `fake_provider/` | A pretend provider with an off switch |
-| `web/` | Dashboard |
+| `web/` | Chat and mission control |
 
 The reasons behind the main choices are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -96,18 +101,29 @@ pairs are deliberately tricky, so ordinary traffic may do better, but this is wh
 unless a request asks for it with the header `x-relay-cache: on`. The 9.1% comes from only 55
 served answers, so treat it as rough. Rerun it with `uv run python -m evals.semantic_cache`.
 
-## Use a real provider
+## Use real providers
 
-Copy `.env.example` to `.env`, then set `DEMO_MODE=0`, an `ADMIN_TOKEN` you make up, and a
-`GROQ_API_KEY`. Restart, and create a key:
+Copy `.env.example` to `.env`, set `DEMO_MODE=0`, make up an `ADMIN_TOKEN`, and add one or more keys.
+The `chat` model tries them in this order:
+
+| Order | Provider | Model | Cost |
+|---|---|---|---|
+| 1 | Groq | `openai/gpt-oss-20b` | Free plan with daily limits |
+| 2 | Gemini | `gemini-3.5-flash-lite` | Free tier, which may use your messages to improve Google's products |
+| 3 | OpenAI | `gpt-6-luna` | Paid: $0.10 in, $0.50 out per 1M tokens |
+
+Restart with `docker compose up -d --wait`, open the page and enter your admin token. Chat then has
+its own limit of 60 requests a minute and a $5 monthly budget. Switching a real provider to **Down**
+only pretends: the relay acts as if it failed, so you can watch the next one take over.
+
+To let another app use the relay, give it its own key:
 
 ```
-docker compose up -d --wait
 docker compose exec relay python -m app.keys create --name my-app --rpm 60 --budget-usd 5
 ```
 
-That enables the `gpt-oss-20b` model. To add any other OpenAI-compatible provider, edit
-[relay.toml](relay.toml) and pass its key to the `relay` service in `compose.yaml`.
+To change models or add another OpenAI-compatible provider, edit [relay.toml](relay.toml). A new
+provider's key also needs a line in `compose.yaml`.
 
 ## Deploy to AWS
 

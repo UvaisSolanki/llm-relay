@@ -1,6 +1,6 @@
 export type Circuit = "closed" | "open" | "half_open";
 export type Mode = "ok" | "down" | "hang";
-export type Provider = { name: string; mode: Mode | null; circuit: Circuit };
+export type Provider = { name: string; fake: boolean; mode: Mode; circuit: Circuit };
 export type Attempt = { provider: string; outcome: string; at_ms: number };
 export type RelayRequest = {
   id: string;
@@ -14,7 +14,7 @@ export type RelayRequest = {
 };
 export type Overview = {
   demo: boolean;
-  models: string[];
+  models: Record<string, string[]>; // model -> its providers, first choice first
   providers: Provider[];
   requests: RelayRequest[];
 };
@@ -73,28 +73,45 @@ export const setMode = (provider: string, mode: Mode) =>
     body: JSON.stringify({ mode }),
   });
 
-/** Uses the public demo key, which only works when the server runs in demo mode. */
-export async function ask(
-  model: string,
-  content: string,
-  useCache: boolean,
-  onText: (text: string) => void,
-): Promise<string> {
+export type ChatTurn = { role: "user" | "assistant"; content: string };
+type Ask = {
+  demo: boolean;
+  model: string;
+  messages: ChatTurn[];
+  useCache?: boolean;
+  signal?: AbortSignal;
+  onStart?: (requestId: string, provider: string) => void;
+  onText?: (text: string) => void;
+};
+
+/** Streams one answer. Resolves with the finish reason: "length" means it was cut short. */
+export async function ask({ demo, model, messages, useCache, signal, onStart, onText }: Ask) {
+  // The demo key is public. Otherwise the dashboard token doubles as a key with its own budget.
+  const key = demo ? "rk_demo" : sessionStorage.getItem(TOKEN);
   const response = await fetch("/v1/chat/completions", {
     method: "POST",
+    signal,
     headers: {
-      authorization: "Bearer rk_demo",
+      authorization: `Bearer ${key}`,
       "content-type": "application/json",
       "x-relay-cache": useCache ? "on" : "off",
     },
-    body: JSON.stringify({ model, stream: true, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model, messages, stream: true, max_completion_tokens: 2048 }),
   });
-  if (!response.ok) throw new Error((await response.json()).error.message);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error?.message ?? `The relay returned an error (${response.status}).`);
+  }
+  const header = (name: string) => response.headers.get(name) ?? "";
+  onStart?.(header("x-request-id"), header("x-relay-provider"));
+  let finish = "";
   for await (const data of readSse(response)) {
-    if (data === "[DONE]") break;
+    if (data === "[DONE]") return finish;
     const chunk = JSON.parse(data);
     if (chunk.error) throw new Error(chunk.error.message);
-    onText(chunk.choices[0]?.delta.content ?? "");
+    const choice = chunk.choices[0];
+    onText?.(choice?.delta.content ?? "");
+    finish = choice?.finish_reason ?? finish;
   }
-  return response.headers.get("x-relay-provider") ?? "";
+  throw new Error("The connection to the relay was lost.");
 }

@@ -162,6 +162,24 @@ def test_over_budget(api):
     assert calls == []
 
 
+@pytest.mark.parametrize("extra", [{"max_tokens": 5}, {"max_completion_tokens": 5}])
+def test_providers_always_get_the_current_token_limit_field(api, extra):
+    sent = []
+    providers(api, lambda request: sent.append(json.loads(request.content)) or ok(request))
+    ask(api, new_key(api)[1], **extra)
+    assert sent[0]["max_completion_tokens"] == 5 and "max_tokens" not in sent[0]
+
+
+def test_dashboard_token_works_for_chat_until_it_changes(api):
+    providers(api, ok)
+    assert ask(api, ADMIN).status_code == 200
+    api.portal.call(app.state.store.set_dashboard_key, "new-token", 60, 5)
+    assert ask(api, ADMIN).status_code == 401
+    assert ask(api, {"authorization": "Bearer new-token"}).status_code == 200
+    api.portal.call(app.state.store.set_dashboard_key, "test-admin", 60, 5)
+    assert ask(api, ADMIN).status_code == 200
+
+
 def test_admin_needs_a_token(api):
     assert api.get("/admin/overview").status_code == 401
     assert api.get("/admin/events").status_code == 401
