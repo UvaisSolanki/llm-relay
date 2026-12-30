@@ -20,6 +20,10 @@ docker compose up -d --build --wait
 Open <http://127.0.0.1:8000>, ask something, switch **alpha** to **Down**, and ask again. The second
 answer comes from beta. **Mission control** shows the route, time and cost of every request.
 
+In the demo each browser is a separate visitor with its own switches, request list and rate limit, reset
+after 30 minutes away. Calls from scripts, like the one below, count as another visitor and don't show
+on your page.
+
 The fake providers only know a few prepared answers. For real ones, see
 [Use real providers](#use-real-providers).
 
@@ -66,6 +70,7 @@ flowchart LR
 | `app/relay.py` | Failover, retries and streaming |
 | `app/breaker.py` | Circuit breaker |
 | `app/main.py` | HTTP API |
+| `app/visitors.py` | A private relay for each demo visitor |
 | `app/store.py`, `app/limits.py` | Keys, budgets and log in Postgres; rate limits in Redis |
 | `app/cache.py` | Semantic cache |
 | `fake_provider/` | A pretend provider with an off switch |
@@ -136,17 +141,21 @@ This costs money while it runs: about $17.50 a month in `us-east-1` for the serv
 IP address ($3.65) and disk ($1.60). AWS advertises a free trial covering `t4g.small` until the end
 of 2027, which would leave about $5.25. Prices checked in December 2026.
 
+Terraform only uses an AWS profile named `personal`, never the default one, and stops unless that
+profile belongs to the account ID you give it. Create the profile with
+`aws configure --profile personal`.
+
 ```
 cd infra
 terraform init
-terraform apply -var alert_email=you@example.com
+terraform apply -var aws_account_id=123456789012 -var alert_email=you@example.com
 ```
 
 It creates the budget alert before the server. The demo loads fake providers only, so visitors can't
 spend your credits. Remove everything with:
 
 ```
-terraform destroy -var alert_email=you@example.com
+terraform destroy -var aws_account_id=123456789012 -var alert_email=you@example.com
 ```
 
 ## Develop

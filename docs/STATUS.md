@@ -13,6 +13,8 @@
 - [x] Answer styles and saved chats
 - [x] Chat page, with Groq, OpenAI and Anthropic configured in that order (real failover seen on 2026-12-30: Groq 429, OpenAI 401, Anthropic answered in 2.0 s; with Groq set to Down, OpenAI answered in 2.4 s)
 
+- [x] Public demo isolated: each visitor has their own switches, circuits, request list and rate limit
+- [x] Terraform only runs with an AWS profile named `personal` and a matching account ID
+
 ## Next
-1. Add provider keys and try the chat with real answers (README, "Use real providers").
-2. Deploy to AWS (README, "Deploy to AWS"), then add the live link to the README.
+1. Deploy to AWS (README, "Deploy to AWS"), then add the live link to the README.

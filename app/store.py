@@ -127,12 +127,15 @@ class Store:
                 *usage, cost, call.elapsed_ms(), call.ttft_ms,
             )  # fmt: skip
 
-    async def recent(self, limit: int = 50) -> list[dict[str, Any]]:
+    async def recent(self, limit: int = 50, ids: list[str] | None = None) -> list[dict[str, Any]]:
+        """The newest requests, or the newest of `ids` if given."""
+        only, args = ("", []) if ids is None else ("WHERE r.id = ANY($2::uuid[])", [ids])
         rows = await self.pool.fetch(
-            """SELECT r.id::text, r.created_at, k.name AS key, r.model, r.provider, r.status,
+            f"""SELECT r.id::text, r.created_at, k.name AS key, r.model, r.provider, r.status,
                       r.attempts, r.input_tokens, r.output_tokens, r.cost_nanos, r.latency_ms
-               FROM request_log r JOIN api_keys k ON k.id = r.key_id
+               FROM request_log r JOIN api_keys k ON k.id = r.key_id {only}
                ORDER BY r.created_at DESC LIMIT $1""",
             limit,
+            *args,
         )
         return [{**row, "attempts": json.loads(row["attempts"])} for row in rows]

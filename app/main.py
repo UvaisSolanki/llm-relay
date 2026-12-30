@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -22,12 +23,15 @@ from app.events import EventBus
 from app.limits import seconds_to_wait
 from app.relay import AllProvidersFailed, Call, ProviderError, Relay, RequestRejected
 from app.store import ApiKey, Store
+from app.visitors import Visitor, Visitors
 
 log = logging.getLogger("relay")
 
 MAX_BODY_BYTES = 1_000_000
 DEFAULT_MAX_TOKENS = 1024
 DEMO_KEY = "rk_demo"
+DEMO_KEY_NAME = "demo"
+VISITOR_COOKIE = "relay_visitor"
 DASHBOARD_BUDGET_USD = 5
 DEMO_MODE = os.environ.get("DEMO_MODE") == "1"
 
@@ -39,20 +43,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.redis = Redis.from_url(
         os.environ["REDIS_URL"], socket_timeout=1, socket_connect_timeout=1
     )
-    app.state.events = EventBus()
     app.state.background = set()
     app.state.cache = None
     if os.environ.get("SEMANTIC_CACHE") == "1":
         app.state.cache = SemanticCache(app.state.store.pool, load_embedder())
     if DEMO_MODE:
         # A public key on purpose: in demo mode only fake providers are loaded.
-        await app.state.store.create_key("demo", 120, 10_000, DEMO_KEY)
+        await app.state.store.create_key(DEMO_KEY_NAME, 120, 10_000, DEMO_KEY)
     elif token := os.environ.get("ADMIN_TOKEN"):
         # Lets the chat page use the token it already has, with a limit and budget like any app.
         await app.state.store.set_dashboard_key(token, 60, DASHBOARD_BUDGET_USD)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=100)
     async with httpx.AsyncClient(limits=limits) as client:
-        app.state.relay = Relay(config, client, app.state.events)
+        app.state.relay = Relay(config, client, EventBus())
+        app.state.visitors = Visitors(lambda: Relay(config, client, EventBus(), private=True))
         yield
         await asyncio.gather(*app.state.background, return_exceptions=True)
     await app.state.redis.aclose()
@@ -92,6 +96,28 @@ async def on_database_error(_: Request, e: Exception) -> JSONResponse:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# --- Demo visitors ---
+
+
+def get_visitor(request: Request, response: Response | None = None) -> Visitor | None:
+    """Who is asking, in demo mode. Pass `response` to give a new browser its cookie."""
+    if not DEMO_MODE:
+        return None
+    address = request.client.host if request.client else "unknown"
+    id = request.cookies.get(VISITOR_COOKIE, "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{22}", id):
+        # Clients without cookies, such as scripts, share one visitor per address.
+        id = secrets.token_urlsafe(16) if response else f"address:{address}"
+        if response:
+            secure = request.url.scheme == "https"
+            response.set_cookie(VISITOR_COOKIE, id, httponly=True, samesite="lax", secure=secure)
+    visitor = request.app.state.visitors.get(id, address)
+    if not visitor:
+        message = "The demo is full. Try again in a few minutes."
+        raise ApiError(503, message, "demo_full", {"retry-after": "60"})
+    return visitor
 
 
 # --- OpenAI-compatible API ---
@@ -174,14 +200,14 @@ def publish_done(events: EventBus, call: Call, cost: int) -> None:
     )  # fmt: skip
 
 
-async def serve_cached(state: Any, key: ApiKey, call: Call, answer: str) -> Any:
+async def serve_cached(store: Store, events: EventBus, key: ApiKey, call: Call, answer: str) -> Any:
     call.status = "cached"
     attempt = {"provider": "cache", "outcome": "hit", "at_ms": call.elapsed_ms()}
     call.attempts.append(attempt)
-    state.events.publish("request", id=call.id, key=key.name, model=call.model)
-    state.events.publish("attempt", id=call.id, **attempt)
-    await state.store.settle(key, call, None, 0, 0, (0, 0))
-    publish_done(state.events, call, 0)
+    events.publish("request", id=call.id, key=key.name, model=call.model)
+    events.publish("attempt", id=call.id, **attempt)
+    await store.settle(key, call, None, 0, 0, (0, 0))
+    publish_done(events, call, 0)
 
     headers = {"x-request-id": call.id, "x-relay-provider": "cache"}
     base = {"id": f"chatcmpl-{call.id}", "created": int(time.time()), "model": call.model}
@@ -200,8 +226,11 @@ async def serve_cached(state: Any, key: ApiKey, call: Call, answer: str) -> Any:
 @app.post("/v1/chat/completions")
 async def chat_completions(request: Request, key: CurrentKey) -> Any:
     state = request.app.state
-    relay: Relay = state.relay
-    if wait := await seconds_to_wait(state.redis, str(key.id), key.rpm):
+    # Only the public key is split by visitor. Private keys work the same in every mode.
+    visitor = get_visitor(request) if key.name == DEMO_KEY_NAME else None
+    relay: Relay = visitor.relay if visitor else state.relay
+    caller = f"{key.id}:{visitor.id}" if visitor else str(key.id)
+    if wait := await seconds_to_wait(state.redis, caller, key.rpm):
         message = f"Rate limit of {key.rpm} requests per minute reached."
         raise ApiError(429, message, "rate_limit_exceeded", {"retry-after": str(wait)})
 
@@ -215,19 +244,23 @@ async def chat_completions(request: Request, key: CurrentKey) -> Any:
     body["max_completion_tokens"] = max_output
 
     call = Call(chat.model, chat.stream)
+    if visitor:
+        visitor.request_ids.append(call.id)
     question = None
     if state.cache and request.headers.get("x-relay-cache") == "on":
-        question = await state.cache.prepare(str(key.id), body)
+        question = await state.cache.prepare(caller, body)
         if question and (answer := await state.cache.find(question)):
-            return await serve_cached(state, key, call, answer)
+            return await serve_cached(state.store, relay.events, key, call, answer)
 
     # Worst case: a token is at least one byte, so the body size caps the input tokens.
     reserved = max(t.cost_nanos(body_bytes, max_output) for t in relay.config.routes[chat.model])
-    month = await state.store.reserve(key, reserved)
-    if not month:
+    # Visitors share one key, so a shared budget would let one of them use it up for everyone.
+    # Their money is pretend anyway: visitors only reach fake providers.
+    month = None if visitor else await state.store.reserve(key, reserved)
+    if not month and not visitor:
         raise ApiError(429, "Monthly budget reached for this API key.", "insufficient_quota")
 
-    state.events.publish("request", id=call.id, key=key.name, model=call.model)
+    relay.events.publish("request", id=call.id, key=key.name, model=call.model)
 
     async def finish(stream: Any = None) -> None:
         if stream:
@@ -244,7 +277,7 @@ async def chat_completions(request: Request, key: CurrentKey) -> Any:
                 await state.cache.save(question, answer)
         except Exception:
             log.exception("could not settle request %s", call.id)
-        publish_done(state.events, call, cost)
+        publish_done(relay.events, call, cost)
 
     def finish_in_background(stream: Any = None) -> None:
         # A separate task, because this one may already be cancelled by a client hanging up.
@@ -309,28 +342,34 @@ async def require_admin(request: Request) -> None:
 
 
 @app.get("/admin/overview", dependencies=[Depends(require_admin)])
-async def overview(request: Request) -> dict[str, Any]:
+async def overview(request: Request, response: Response) -> dict[str, Any]:
     state = request.app.state
+    visitor = get_visitor(request, response)
+    relay: Relay = visitor.relay if visitor else state.relay
     return {
         "demo": DEMO_MODE,
         "models": {
             model: [t.provider.name for t in targets]
-            for model, targets in state.relay.config.routes.items()
+            for model, targets in relay.config.routes.items()
         },
-        "providers": state.relay.provider_states(),
-        "requests": await state.store.recent(),
+        "providers": relay.provider_states(),
+        "requests": await state.store.recent(ids=list(visitor.request_ids) if visitor else None),
     }
 
 
 @app.get("/admin/events", dependencies=[Depends(require_admin)])
 async def events(request: Request) -> StreamingResponse:
-    bus: EventBus = request.app.state.events
-    relay: Relay = request.app.state.relay
+    state = request.app.state
+    visitor = get_visitor(request)
+    relay: Relay = visitor.relay if visitor else state.relay
+    bus = relay.events
 
     async def sse() -> AsyncIterator[str]:
         queue = bus.subscribe()
         try:
             while True:
+                if visitor:
+                    state.visitors.touch(visitor)  # an open page is not idle
                 # Circuits also change with time (open -> half_open), so send them every second.
                 payload = {"type": "providers", "providers": relay.provider_states()}
                 yield f"data: {json.dumps(payload)}\n\n"
@@ -354,20 +393,21 @@ class Mode(BaseModel):
 
 @app.post("/admin/providers/{name}/mode", dependencies=[Depends(require_admin)])
 async def set_mode(name: str, mode: Mode, request: Request) -> Mode:
-    relay: Relay = request.app.state.relay
+    visitor = get_visitor(request)
+    relay: Relay = visitor.relay if visitor else request.app.state.relay
     provider = relay.config.providers.get(name)
     if not provider:
         raise ApiError(404, f"Provider {name!r} does not exist.", "provider_not_found")
-    if provider.fake:
+    if provider.fake and not relay.private:
         url = f"{provider.base_url.removesuffix('/v1')}/control"
         try:
             (await relay.client.post(url, json=mode.model_dump(), timeout=3)).raise_for_status()
         except httpx.HTTPError:
             raise ApiError(502, f"Could not reach {name}.", "provider_unreachable") from None
-    elif mode.mode == "hang":
+    elif not provider.fake and mode.mode == "hang":
         raise ApiError(400, "Real providers can only be set to ok or down.", "invalid_mode")
     relay.modes[name] = mode.mode
-    request.app.state.events.publish("providers", providers=relay.provider_states())
+    relay.events.publish("providers", providers=relay.provider_states())
     return mode
 
 

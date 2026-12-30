@@ -16,6 +16,15 @@ variable "region" {
   default = "us-east-1"
 }
 
+variable "aws_account_id" {
+  type        = string
+  description = "The personal AWS account. Terraform stops if the credentials belong to another one."
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.aws_account_id))
+    error_message = "Must be the 12-digit account ID."
+  }
+}
+
 variable "alert_email" {
   type        = string
   description = "Where AWS sends budget warnings."
@@ -26,8 +35,12 @@ variable "monthly_budget_usd" {
   default = 10
 }
 
+# Never the default profile: without a profile named "personal", Terraform stops with an error.
 provider "aws" {
-  region = var.region
+  region              = var.region
+  profile             = "personal"
+  allowed_account_ids = [var.aws_account_id]
+
   default_tags {
     tags = { Project = "llm-relay" }
   }
@@ -139,5 +152,5 @@ output "url" {
 }
 
 output "shell" {
-  value = "aws ssm start-session --region ${var.region} --target ${aws_instance.server.id}"
+  value = "aws ssm start-session --profile personal --region ${var.region} --target ${aws_instance.server.id}"
 }

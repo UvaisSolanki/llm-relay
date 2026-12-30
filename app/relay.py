@@ -140,6 +140,8 @@ class UpstreamStream:
             for chunk in self.buffer:
                 yield self._track(chunk)
             async for chunk in self.chunks:
+                if self.relay.private and self.relay.modes[self._target.provider.name] == "down":
+                    raise ProviderError("stream_cut_short")
                 yield self._track(chunk)
         except ProviderError as e:
             self.settled = True
@@ -174,8 +176,11 @@ class UpstreamStream:
 
 
 class Relay:
-    def __init__(self, config: Config, client: httpx.AsyncClient, events: EventBus):
+    def __init__(
+        self, config: Config, client: httpx.AsyncClient, events: EventBus, private: bool = False
+    ):
         self.config = config
+        self.private = private  # belongs to one demo visitor, so its switches affect only them
         self.client = client
         self.events = events
         self.breakers = {name: CircuitBreaker() for name in config.providers}
@@ -252,6 +257,8 @@ class Relay:
         provider = target.provider
         kept = {k: v for k, v in body.items() if k not in target.omit}
         headers = {"authorization": f"Bearer {provider.api_key}"} if provider.api_key else {}
+        if self.private and self.modes[provider.name] != "ok":
+            headers["x-fake-mode"] = self.modes[provider.name]
         return self.client.build_request(
             "POST",
             f"{provider.base_url}/chat/completions",

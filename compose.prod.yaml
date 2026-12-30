@@ -16,7 +16,13 @@ services:
   relay:
     <<: *service
     ports: !reset []
-    environment: { DEMO_MODE: "1", GROQ_API_KEY: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" }
+    environment:
+      DEMO_MODE: "1"
+      GROQ_API_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      # Take the visitor's address from Caddy. Safe because only Caddy can reach the relay.
+      FORWARDED_ALLOW_IPS: "*"
   alpha: *service
   beta: *service
   postgres:

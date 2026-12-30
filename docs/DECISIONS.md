@@ -29,6 +29,11 @@
 | The admin token doubles as the chat page's API key | Paste a second key | One secret to enter. It still has its own rate limit and budget. |
 | Pretend outages for real providers | Remove the key to test | Shows failover on demand without breaking anything. |
 | Always send `max_completion_tokens` | Pass on whatever the app sent | Groq has deprecated `max_tokens`, and newer OpenAI models reject it. |
+| Each demo visitor gets a private relay in memory | A row or API key per visitor | Nothing to clean up in the database. Visitors reset if the relay restarts, which a demo can live with. |
+| Demo switches travel with each request | A switch inside the fake provider | The provider is shared, so its own switch would affect everyone. |
+| Limit visitors per address as well as in total | A total only | One script could otherwise take every place, or drop its cookie for a new rate limit. |
+| No budget for demo visitors | A budget on the shared demo key | One visitor could use it up for everyone. Only pretend money is involved. |
+| Terraform needs a profile named `personal` and a matching account ID | The default AWS profile | The default profile may point at a different account. |
 | pgvector | A vector database | Postgres is already here. |
 | Cache is opt-in, threshold 0.98 | On for everyone | Even at 0.98, 9.1% of hits were wrong on the test set. |
 | One EC2 server with Docker Compose | ECS, RDS and ElastiCache | Several times cheaper, and the same setup as on a laptop. No spare copy, which a demo can live with. |

@@ -6,9 +6,9 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -52,10 +52,12 @@ def _answer(body: dict[str, Any]) -> tuple[list[str], dict[str, int]]:
 
 
 @app.post("/v1/chat/completions")
-async def chat(body: dict[str, Any]) -> Any:
-    if control.mode == "down":
+async def chat(body: dict[str, Any], x_fake_mode: Annotated[str | None, Header()] = None) -> Any:
+    # The header breaks one request only, so demo visitors don't affect each other.
+    mode = x_fake_mode or control.mode
+    if mode == "down":
         raise HTTPException(503, "provider is down")
-    if control.mode == "hang":
+    if mode == "hang":
         await asyncio.sleep(60)
     words, usage = _answer(body)
     base = {"id": f"chatcmpl-{NAME}", "created": int(time.time()), "model": body["model"]}
