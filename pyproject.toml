@@ -3,7 +3,13 @@ name = "llm-relay"
 version = "0.1.0"
 description = "OpenAI-compatible LLM gateway with streaming failover, budgets and a live dashboard"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "uvicorn[standard]"]
+dependencies = [
+    "asyncpg>=0.32.0",
+    "fastapi",
+    "httpx>=0.29.0",
+    "redis>=8.2.1",
+    "uvicorn[standard]",
+]
 
 [dependency-groups]
 dev = ["pytest", "httpx", "ruff"]

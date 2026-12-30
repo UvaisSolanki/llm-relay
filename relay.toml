@@ -1,0 +1,28 @@
+# Which providers exist, and which ones serve each model, in order of preference.
+# Prices are USD per 1M tokens. The fake prices are invented so the dashboard shows costs.
+
+[providers.alpha]
+base_url = "http://alpha:9000/v1"
+timeout_s = 3
+fake = true
+
+[providers.beta]
+base_url = "http://beta:9000/v1"
+timeout_s = 3
+fake = true
+
+# Real provider. Ignored unless GROQ_API_KEY is set, and always ignored when DEMO_MODE=1.
+# Model and prices checked 2026-12-30: https://console.groq.com/docs/models
+[providers.groq]
+base_url = "https://api.groq.com/openai/v1"
+timeout_s = 60
+api_key_env = "GROQ_API_KEY"
+
+[models]
+demo = [
+  { provider = "alpha", model = "fake-alpha", input_price = 0.50, output_price = 1.50 },
+  { provider = "beta", model = "fake-beta", input_price = 0.80, output_price = 2.40 },
+]
+gpt-oss-20b = [
+  { provider = "groq", model = "openai/gpt-oss-20b", input_price = 0.17, output_price = 0.36 },
+]

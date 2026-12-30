@@ -1,0 +1,9 @@
+{
+  "name": "llm-relay-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  }
+}

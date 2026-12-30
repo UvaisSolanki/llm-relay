@@ -1,0 +1,48 @@
+# Local development. Every port is bound to 127.0.0.1, so nothing is reachable from the network.
+name: llm-relay
+
+services:
+  relay:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      DATABASE_URL: postgresql://relay:relay@postgres:5432/relay
+      REDIS_URL: redis://redis:6379/0
+      DEMO_MODE: ${DEMO_MODE:-1}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck: 
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      start_period: 20s
+
+  alpha: &fake
+    build: .
+    command: uvicorn fake_provider.main:app --host 0.0.0.0 --port 9000 --no-access-log
+    environment: { PROVIDER_NAME: alpha }
+
+  beta:
+    <<: *fake
+    environment: { PROVIDER_NAME: beta }
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    ports: ["127.0.0.1:15432:5432"]
+    environment: { POSTGRES_USER: relay, POSTGRES_PASSWORD: relay }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "relay"]
+      interval: 2s
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+
+volumes:
+  pgdata:
