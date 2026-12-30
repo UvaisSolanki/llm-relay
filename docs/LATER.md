@@ -10,6 +10,7 @@
 
 ## Known limitations
 
-- Circuit breaker: if a request from before an outage succeeds while a probe is running, the breaker
-  takes it for the probe and closes the circuit too early. Fixing it means giving each request an
-  identity, so the breaker knows which one finished.
+- Circuit breaker: while a probe is running, the breaker can't tell it apart from a request that
+  started before the outage. If the old request succeeds, the circuit closes too early. If it fails,
+  the circuit opens again and restarts the cooldown, even if the provider has recovered. Fixing both
+  means giving each request an identity, so the breaker knows which one finished.
