@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ask, type ChatTurn } from "./api";
 import { deleteChat, loadChats, newChat, saveChat } from "./chats";
 import { type Style, STYLES } from "./styles";
@@ -76,6 +76,12 @@ export function useChat(demo: boolean, model: string) {
     }
   }
 
+  /** Asks the last question again, replacing its answer. Stable, so finished messages can skip renders. */
+  const retry = useCallback(() => {
+    const question = messages.at(-2);
+    if (question) send(question.content, messages.slice(0, -2));
+  }, [messages, style, demo, model, useCache]);
+
   function leave() {
     if (!busy) return;
     running.current?.abort();
@@ -93,11 +99,7 @@ export function useChat(demo: boolean, model: string) {
     setUseCache,
     setStyle: (next: Style) => setChat((c) => ({ ...c, style: next })),
     send: (content: string) => send(content, messages),
-    /** Asks the last question again, replacing its answer. */
-    retry: () => {
-      const question = messages.at(-2);
-      if (question) send(question.content, messages.slice(0, -2));
-    },
+    retry,
     stop: () => running.current?.abort(),
     startNew: () => {
       leave();

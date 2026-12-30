@@ -160,6 +160,7 @@ uv run pytest
 ```
 
 For the dashboard, start the whole stack, then run `npm install` and `npm run dev` in `web`.
+`npm test` there needs Google Chrome.
 
 ## Limits
 

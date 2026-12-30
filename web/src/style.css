@@ -14,6 +14,8 @@
   background: var(--board);
 }
 *, ::before, ::after { box-sizing: border-box; }
+/* Otherwise the window moves to compensate when the conversation scrolls inside it. */
+html { overflow-anchor: none; }
 body { margin: 0; }
 h1, p, ol, ul { margin: 0; }
 h1 { font-size: 1.5rem; font-weight: 780; line-height: 1.15; letter-spacing: -0.015em; }
@@ -143,7 +145,8 @@ header .lost::before { background: var(--stop-lamp); }
 .styles:disabled label { opacity: 0.5; cursor: default; border-color: transparent; }
 .styles p { font-size: 0.9rem; }
 .diagram { padding: 14px; overflow-x: auto; background: #fff; border: 2px solid var(--ink); border-radius: 6px; }
-.diagram svg { display: block; margin: 0 auto; }
+.diagram svg { display: block; min-width: var(--smallest); max-width: 100%; height: auto; margin: 0 auto; }
+.drawing { display: grid; place-items: center; height: 200px; color: #465855; background: #fff; border: 2px solid var(--ink); border-radius: 6px; }
 
 /* Saved chats */
 .chats { display: flex; flex-direction: column; gap: 14px; min-height: 0; }

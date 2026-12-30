@@ -1,5 +1,5 @@
-import { type ReactElement, useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import { createContext, memo, type ReactElement, use, useEffect, useRef, useState } from "react";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Provider, RelayEvent, RelayRequest } from "./api";
 import { ChatList } from "./ChatList";
@@ -27,21 +27,27 @@ export function Chat({ chat, providers, rows, listen }: Props) {
   const { messages, busy } = chat;
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
+
+  /** New text also moves the bottom away, so only an upward move counts as the reader leaving it. */
+  function track(el: HTMLElement) {
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) pinned.current = true;
+    else if (el.scrollTop < lastTop.current) pinned.current = false;
+    lastTop.current = el.scrollTop;
+  }
 
   useEffect(() => {
     // Follow the answer, unless the reader has scrolled up.
-    if (pinned.current) scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    const el = scroller.current!;
+    track(el); // the reader may have scrolled since the last scroll event
+    if (pinned.current) el.scrollTo({ top: el.scrollHeight });
+    lastTop.current = el.scrollTop;
   }, [messages]);
 
   useEffect(() => {
     pinned.current = true;
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [chat.id]);
-
-  const send = (text: string) => {
-    pinned.current = true;
-    chat.send(text);
-  };
 
   return (
     <main className="chat">
@@ -50,10 +56,7 @@ export function Chat({ chat, providers, rows, listen }: Props) {
         <div
           className="messages"
           ref={scroller}
-          onScroll={(e) => {
-            const el = e.currentTarget;
-            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-          }}
+          onScroll={(e) => track(e.currentTarget)}
         >
           {messages.length ? (
             <ol className="line" aria-live="polite" aria-busy={busy}>
@@ -73,7 +76,7 @@ export function Chat({ chat, providers, rows, listen }: Props) {
               <ul>
                 {SUGGESTIONS.map((s) => (
                   <li key={s}>
-                    <button onClick={() => send(s)}>{s}</button>
+                    <button onClick={() => chat.send(s)}>{s}</button>
                   </li>
                 ))}
               </ul>
@@ -85,7 +88,7 @@ export function Chat({ chat, providers, rows, listen }: Props) {
           onChange={chat.setStyle}
           disabled={providers.length > 0 && providers.every((p) => p.fake)}
         />
-        <Composer key={chat.id} busy={busy} onSend={send} onStop={chat.stop} />
+        <Composer key={chat.id} busy={busy} onSend={chat.send} onStop={chat.stop} />
       </section>
 
       <aside aria-label="Route">
@@ -106,9 +109,34 @@ export function Chat({ chat, providers, rows, listen }: Props) {
   );
 }
 
+/** The answer's text while it is still arriving, or null once it has stopped. */
+const Arriving = createContext<string | null>(null);
+
+// Out here because React remounts everything inside a component that is redefined on each render.
+const PLUGINS = [remarkGfm];
+// An image in an answer would make the browser call whatever address the model wrote.
+const DISALLOWED = ["img"];
+const COMPONENTS: Components = {
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ),
+  pre: function Pre({ node, children }) {
+    const arriving = use(Arriving);
+    const code = (children as ReactElement<{ className?: string; children?: string }>).props;
+    if (!code.className?.includes("language-mermaid")) return <pre>{children}</pre>;
+    // Half a diagram can't be drawn, so wait for the line that closes the code block.
+    const block = arriving?.slice(node?.position?.start.offset, node?.position?.end.offset);
+    const ready = block === undefined || /\n[\s>]*(```|~~~)[`~\s]*$/.test(block);
+    return <Diagram source={String(code.children)} ready={ready} />;
+  },
+};
+
 type StopProps = { message: Message; request?: RelayRequest; onRetry?: () => void };
 
-function Stop({ message: m, request, onRetry }: StopProps) {
+/** Memoized: provider events arrive every second and must not redraw finished answers. */
+const Stop = memo(function Stop({ message: m, request, onRetry }: StopProps) {
   if (m.role === "user")
     return (
       <li className="stop user">
@@ -121,28 +149,11 @@ function Stop({ message: m, request, onRetry }: StopProps) {
       <span className="who">{m.provider || "Relay"}</span>
       {m.content ? (
         <div className="prose">
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            // An image in an answer would make the browser call whatever address the model wrote.
-            disallowedElements={["img"]}
-            components={{
-              a: ({ href, children }) => (
-                <a href={href} target="_blank" rel="noreferrer">
-                  {children}
-                </a>
-              ),
-              pre: ({ children }) => {
-                const code = (children as ReactElement<{ className?: string; children?: string }>)
-                  .props;
-                // Wait for the whole answer: half a diagram can't be drawn.
-                if (code.className?.includes("language-mermaid") && m.state !== "streaming")
-                  return <Diagram source={String(code.children)} />;
-                return <pre>{children}</pre>;
-              },
-            }}
-          >
-            {m.content}
-          </Markdown>
+          <Arriving value={m.state === "streaming" ? m.content : null}>
+            <Markdown remarkPlugins={PLUGINS} disallowedElements={DISALLOWED} components={COMPONENTS}>
+              {m.content}
+            </Markdown>
+          </Arriving>
         </div>
       ) : (
         m.state === "streaming" && <p className="waiting">Finding a provider</p>
@@ -158,7 +169,7 @@ function Stop({ message: m, request, onRetry }: StopProps) {
       </div>
     </li>
   );
-}
+});
 
 function describe(m: Message, request?: RelayRequest): string {
   if (m.state === "streaming") return "";
@@ -212,12 +223,15 @@ type ComposerProps = { busy: boolean; onSend: (text: string) => void; onStop: ()
 function Composer({ busy, onSend, onStop }: ComposerProps) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
+  // Plain focus() and autoFocus scroll the whole page when the box is partly out of view.
+  const focus = () => input.current?.focus({ preventScroll: true });
+  useEffect(focus, []);
 
   function submit() {
     if (busy || !text.trim()) return;
     onSend(text.trim());
     setText("");
-    input.current?.focus();
+    focus();
   }
 
   return (
@@ -235,7 +249,6 @@ function Composer({ busy, onSend, onStop }: ComposerProps) {
         rows={1}
         value={text}
         maxLength={20000}
-        autoFocus
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           // isComposing: Enter is confirming a word in an input method, not sending.
