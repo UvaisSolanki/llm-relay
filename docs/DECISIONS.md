@@ -2,5 +2,25 @@
 
 | Choice | Alternative | Why |
 |---|---|---|
-| FastAPI | Express | Async Python suits a server that mostly waits on other servers. |
-| uv with a lockfile | pip + requirements.txt | CI and laptops install identical versions, and it is fast. |
+| FastAPI | Express | A relay mostly waits on other servers, which async Python does well. |
+| uv with a lockfile | pip + requirements.txt | CI, Docker and laptops install identical versions. |
+| Fake providers are separate HTTP servers | Mock objects inside the app | They fail like real ones: refused connections, silence, streams cut halfway. |
+| Providers and prices in `relay.toml` | A database table | They change rarely, and changes get reviewed in git. |
+| Hold a stream back until its first real output | Forward everything at once | Until the client has seen something, we can still switch provider. |
+| No failover after the first word | Restart on the next provider | The user would see two answers joined together. An honest error is better. |
+| Don't retry a timeout on the same provider | Retry everything | The user has already waited once. The next provider is a better bet. |
+| Don't fail over on HTTP 400, 413 or 422 | Try everyone | The request is wrong, so every provider would reject it. |
+| Circuit state in memory | Redis | No network call per request. Each copy learns about an outage by itself, which is fine for one. |
+| Token bucket rate limit | Fixed one-minute window | A fixed window allows a double burst around the minute boundary. |
+| Redis for rate limits | Postgres | Rewritten on every request and harmless to lose. |
+| If Redis is down, allow requests | Refuse them | The budget in Postgres still limits spending. |
+| If Postgres is down, refuse requests | Allow them | We can't check keys or budgets, so anyone could spend. |
+| Reserve the worst-case cost, then correct it | Check the balance, add the cost later | Parallel requests would all pass the same check. |
+| Money as whole nano-dollars | Floats | Floats drift when summed millions of times. |
+| SHA-256 for API keys | bcrypt | Keys are long and random, so they can't be guessed. bcrypt would slow every request. |
+| Server-sent events for the dashboard | WebSockets | Data only flows one way, and it is plain HTTP. |
+| Embedding model on our own CPU | An embeddings API | Free, and questions stay on our server. Costs about 200 MB of memory. |
+| pgvector | A vector database | Postgres is already here. |
+| Cache is opt-in, threshold 0.98 | On for everyone | Even at 0.98, 9.1% of hits were wrong on the test set. |
+| One EC2 server with Docker Compose | ECS, RDS and ElastiCache | Several times cheaper, and the same setup as on a laptop. No spare copy, which a demo can live with. |
+| Session Manager | SSH | No open port 22 and no key file to lose. |
