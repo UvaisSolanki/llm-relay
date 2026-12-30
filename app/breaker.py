@@ -39,7 +39,7 @@ class CircuitBreaker:
         return state == "closed"
 
     def success(self) -> None:
-        if self.state == "open":
+        if self.state != "closed" and not self.probing:
             return  # a request from before the outage finished late; it proves nothing
         self.failures = 0
         self.opened_at = None

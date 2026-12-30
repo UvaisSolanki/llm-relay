@@ -6,3 +6,9 @@
 - Return reservations left behind if the process crashes mid-request.
 - Compare numbers and names before accepting a cache hit, and measure whether wrong hits drop.
 - Route by price or speed instead of a fixed order.
+
+## Known limitations
+
+- Circuit breaker: if a request from before an outage succeeds while a probe is running, the breaker
+  takes it for the probe and closes the circuit too early. Fixing it means giving each request an
+  identity, so the breaker knows which one finished.

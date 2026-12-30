@@ -54,3 +54,13 @@ def test_late_success_does_not_close_an_open_circuit():
         breaker.failure()
     breaker.success()
     assert breaker.state == "open"
+
+
+def test_late_success_after_cooldown_does_not_close_the_circuit_without_a_probe():
+    breaker, now = make()
+    assert breaker.allow()  # a slow request starts while everything is healthy
+    for _ in range(3):
+        breaker.failure()  # then the outage begins
+    now[0] = 10  # the cooldown ends, but no probe has been sent
+    breaker.success()  # the slow request finally finishes
+    assert breaker.state == "half_open"
